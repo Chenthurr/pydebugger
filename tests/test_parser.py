@@ -75,3 +75,14 @@ def test_parse_bare_exception_without_message():
     assert result is not None
     assert result.exception_type == "KeyboardInterrupt"
     assert result.exception_message == ""
+
+
+def test_parse_standard_syntax_error():
+    result = parse_traceback(
+        '  File "broken.py", line 4\n    if ready\n             ^\nSyntaxError: expected ":"\n'
+    )
+    assert result is not None
+    assert result.exception_type == "SyntaxError"
+    assert result.file_path == "broken.py"
+    assert result.line_number == 4
+    assert 'expected ":"' in result.exception_message
