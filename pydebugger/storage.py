@@ -1,6 +1,6 @@
 """SQLite-backed structured logging for pydebugger."""
 
-import json  # noqa: I001
+import json
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -36,7 +36,7 @@ class Storage:
         self._init_db()
 
     def _init_db(self) -> None:
-        """Initialize the SQLite schema."""
+        """Initialize the SQLite schema and its lookup indexes."""
         with sqlite3.connect(self.db_path) as conn:
             conn.execute(
                 """
@@ -63,7 +63,11 @@ class Storage:
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_runs_timestamp ON runs(timestamp)"
             )
-            conn.commit()
+
+    @staticmethod
+    def _validate_limit(limit: int) -> None:
+        if limit < 1:
+            raise ValueError("limit must be greater than zero")
 
     def insert_run(
         self,
@@ -98,39 +102,40 @@ class Storage:
                     duration_ms,
                 ),
             )
-            conn.commit()
-            return cursor.lastrowid or 0
+            return int(cursor.lastrowid or 0)
 
     def get_summary(self) -> dict:
-        """Return aggregate statistics about all recorded runs."""
+        """Return aggregate run statistics and the latest message per signature."""
         with sqlite3.connect(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
             total = conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0]
             errors = conn.execute(
                 "SELECT COUNT(*) FROM runs WHERE exit_code != 0"
             ).fetchone()[0]
-
             categories = conn.execute(
                 """
-                SELECT category, COUNT(*) as count
+                SELECT category, COUNT(*) AS count
                 FROM runs
                 WHERE category IS NOT NULL
                 GROUP BY category
-                ORDER BY count DESC
+                ORDER BY count DESC, category ASC
                 """
             ).fetchall()
-
             signatures = conn.execute(
                 """
-                SELECT error_signature, exception_type, message, COUNT(*) as count
-                FROM runs
-                WHERE error_signature IS NOT NULL
-                GROUP BY error_signature
-                ORDER BY count DESC
+                SELECT latest.error_signature, latest.exception_type, latest.message,
+                       grouped.count
+                FROM (
+                    SELECT error_signature, COUNT(*) AS count, MAX(id) AS latest_id
+                    FROM runs
+                    WHERE error_signature IS NOT NULL
+                    GROUP BY error_signature
+                ) AS grouped
+                JOIN runs AS latest ON latest.id = grouped.latest_id
+                ORDER BY grouped.count DESC, grouped.latest_id DESC
                 LIMIT 10
                 """
             ).fetchall()
-
         return {
             "total_runs": total,
             "total_errors": errors,
@@ -140,13 +145,14 @@ class Storage:
 
     def get_history(self, script_name: str, limit: int = 50) -> list[LogRecord]:
         """Return execution history for a specific script."""
+        self._validate_limit(limit)
         with sqlite3.connect(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
             rows = conn.execute(
                 """
                 SELECT * FROM runs
                 WHERE script_name = ?
-                ORDER BY timestamp DESC
+                ORDER BY timestamp DESC, id DESC
                 LIMIT ?
                 """,
                 (script_name, limit),
@@ -155,12 +161,13 @@ class Storage:
 
     def get_recent(self, limit: int = 20) -> list[LogRecord]:
         """Return the most recent runs across all scripts."""
+        self._validate_limit(limit)
         with sqlite3.connect(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
             rows = conn.execute(
                 """
                 SELECT * FROM runs
-                ORDER BY timestamp DESC
+                ORDER BY timestamp DESC, id DESC
                 LIMIT ?
                 """,
                 (limit,),
@@ -168,14 +175,12 @@ class Storage:
         return [LogRecord(**dict(row)) for row in rows]
 
     def export_jsonl(self, output_path: Path) -> int:
-        """Export all records to JSON Lines format."""
-        count = 0
+        """Export all records to JSON Lines format and return the row count."""
+        output_path.parent.mkdir(parents=True, exist_ok=True)
         with sqlite3.connect(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
-            rows = conn.execute("SELECT * FROM runs ORDER BY timestamp").fetchall()
-
-        with open(output_path, "w", encoding="utf-8") as f:
+            rows = conn.execute("SELECT * FROM runs ORDER BY timestamp, id").fetchall()
+        with output_path.open("w", encoding="utf-8", newline="\n") as output_file:
             for row in rows:
-                f.write(json.dumps(dict(row), default=str) + "\n")
-                count += 1
-        return count
+                output_file.write(json.dumps(dict(row), default=str) + "\n")
+        return len(rows)
