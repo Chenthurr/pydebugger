@@ -1,74 +1,77 @@
 # Usage Guide
 
-## Installation
+## Install
 
-```bash
-git clone https://github.com/yourusername/pydebugger.git
-cd pydebugger
-pip install -e .
-```
+    git clone https://github.com/Chenthurr/pydebugger.git
+    cd pydebugger
+    python -m venv .venv
 
-## Running a Single Script
+Activate the environment, then install the package:
 
-```bash
-debugtool run sample_scripts/bug_type_error.py
-```
+    # Windows PowerShell
+    .venv\Scripts\Activate.ps1
 
-Output:
+    # macOS / Linux
+    source .venv/bin/activate
 
-```
-Running sample_scripts/bug_type_error.py ...
-✗ bug_type_error.py — TypeError (12.3 ms)
-```
+    python -m pip install --upgrade pip
+    pip install -e ".[dev]"
 
-## Running All Scripts in a Directory
+The installation creates the debugtool command.
 
-```bash
-debugtool run --all sample_scripts/
-```
+## Run one script
 
-## Viewing the Report
+    debugtool run path/to/script.py
+    debugtool run --timeout 15 path/to/script.py
 
-```bash
-debugtool report
-```
+The timeout is per script and defaults to 60 seconds. A timed-out script is recorded with a TimeoutError and exit code 124. If the selected Python interpreter cannot be started, the failed launch is recorded with exit code 127.
 
-Shows:
-- Total runs and errors
-- Errors grouped by category
-- Top 10 most frequent error signatures
+## Run a directory
 
-## Live Tail
+    debugtool run --all sample_scripts/
+    debugtool run --all --recursive sample_scripts/
 
-```bash
-# Static view of recent errors
-debugtool tail
+The recursive option includes Python files in nested directories. Use this only on scripts you intend to execute: pydebugger runs them with your current operating-system permissions and is not a sandbox.
 
-# Live-following mode (refreshes every 2 seconds)
-debugtool tail --live
-```
+## View reports
 
-Press `Ctrl+C` to exit live mode.
+    debugtool report
+    debugtool tail
+    debugtool tail --limit 50
+    debugtool tail --live
+    debugtool history bug_type_error.py
 
-## Viewing History for a Script
+- report shows totals, categories, and the most frequent error signatures.
+- tail shows recent failed runs; successful runs are excluded from the error feed.
+- history shows the latest runs for the requested script name.
 
-```bash
-debugtool history bug_type_error.py
-```
+## Export records
 
-## Exporting Data
+    debugtool export exports/runs.jsonl
 
-```bash
-debugtool export runs.jsonl
-```
+The export creates missing parent directories and writes one JSON object per line.
 
-Exports all records to JSON Lines format for external analysis.
+## Choose a database
 
-## Custom Database Location
+Every command accepts --db:
 
-All commands accept a `--db` option:
+    debugtool run script.py --db ./.pydebugger/runs.db
+    debugtool report --db ./.pydebugger/runs.db
+    debugtool export exports/runs.jsonl --db ./.pydebugger/runs.db
 
-```bash
-debugtool run script.py --db /path/to/custom.db
-debugtool report --db /path/to/custom.db
-```
+By default, records are stored in ~/.pydebugger/runs.db.
+
+## Troubleshooting
+
+- If debugtool is not found, activate the virtual environment and reinstall with pip install -e .
+- If a run times out, increase --timeout or investigate why the target script is taking too long.
+- If a script requires a particular working directory or environment variables, launch pydebugger from that environment.
+- Do not run untrusted scripts unless you have isolated them with an external sandbox.
+
+## Development checks
+
+    pytest
+    ruff check pydebugger tests benchmark
+    mypy pydebugger
+
+CI runs these checks on Python 3.9 through 3.14.
