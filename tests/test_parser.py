@@ -1,6 +1,6 @@
 """Tests for pydebugger.parser."""
 
-from pydebugger.parser import parse_traceback  # noqa: I001
+from pydebugger.parser import parse_traceback
 
 
 SIMPLE_TRACEBACK = """Traceback (most recent call last):
@@ -18,10 +18,6 @@ MULTI_LINE_MESSAGE = """Traceback (most recent call last):
     raise ValueError("Invalid configuration file: missing required key 'database_url'")
 ValueError: Invalid configuration file: missing required key 'database_url'
 """
-
-NO_TRACEBACK = "Just some stderr output without a traceback\n"
-
-EMPTY = ""
 
 CUSTOM_EXCEPTION = """Traceback (most recent call last):
   File "/app/main.py", line 3, in <module>
@@ -49,16 +45,6 @@ def test_parse_multi_line_message():
     assert result.line_number == 8
 
 
-def test_parse_no_traceback():
-    result = parse_traceback(NO_TRACEBACK)
-    assert result is None
-
-
-def test_parse_empty():
-    result = parse_traceback(EMPTY)
-    assert result is None
-
-
 def test_parse_custom_exception():
     result = parse_traceback(CUSTOM_EXCEPTION)
     assert result is not None
@@ -66,3 +52,26 @@ def test_parse_custom_exception():
     assert result.exception_message == "something went wrong"
     assert result.file_path == "/app/main.py"
     assert result.line_number == 3
+
+
+def test_parse_returns_none_for_stderr_without_traceback():
+    assert parse_traceback("Just some stderr output without a traceback\n") is None
+
+
+def test_parse_returns_none_for_empty_input():
+    assert parse_traceback("") is None
+
+
+def test_parse_returns_none_for_incomplete_traceback():
+    assert parse_traceback(
+        "Traceback (most recent call last):\n  File 'broken.py', line 1\n"
+    ) is None
+
+
+def test_parse_bare_exception_without_message():
+    result = parse_traceback(
+        'Traceback (most recent call last):\n  File "main.py", line 2, in main\nKeyboardInterrupt\n'
+    )
+    assert result is not None
+    assert result.exception_type == "KeyboardInterrupt"
+    assert result.exception_message == ""
