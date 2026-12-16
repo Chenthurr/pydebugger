@@ -50,8 +50,9 @@ def _process_run(script_path: str, storage: Storage, timeout: Optional[float] = 
         else:
             exception_type = "NonZeroExit"
             exception_message = result.stderr.strip()[:200]
-            category = "Unknown"
-            signature = classify_error(exception_type, exception_message).error_signature
+            classification = classify_error(exception_type, exception_message)
+            category = classification.category
+            signature = classification.error_signature
             traceback_text = result.stderr.strip()
     elif result.exit_code != 0:
         exception_type = "NonZeroExit"
