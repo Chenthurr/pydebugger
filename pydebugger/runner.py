@@ -28,20 +28,16 @@ def run_script(
     python_executable: Optional[str] = None,
     timeout: Optional[float] = None,
 ) -> RunResult:
-    """Run a Python script in a subprocess and capture all outputs.
+    """Run a Python script and capture its output.
 
-    Args:
-        script_path: Path to the Python script to execute.
-        python_executable: Python interpreter to use (defaults to sys.executable).
-        timeout: Maximum execution time in seconds. ``None`` disables the timeout.
-
-    Returns:
-        RunResult with captured outputs and metadata. A timed-out process returns
-        ``exit_code=124`` and ``timed_out=True`` instead of raising.
+    A timeout returns exit code 124. An interpreter launch failure returns 127.
+    Both are represented as results so callers can log them consistently.
     """
+    if timeout is not None and timeout <= 0:
+        raise ValueError("timeout must be greater than zero")
+
     python = python_executable or sys.executable
     cmd = [python, str(script_path)]
-
     start = time.perf_counter()
     try:
         proc = subprocess.run(
@@ -49,6 +45,7 @@ def run_script(
             capture_output=True,
             text=True,
             timeout=timeout,
+            check=False,
         )
     except subprocess.TimeoutExpired as exc:
         duration_ms = (time.perf_counter() - start) * 1000
@@ -58,7 +55,11 @@ def run_script(
             stdout = stdout.decode(errors="replace")
         if isinstance(stderr, bytes):
             stderr = stderr.decode(errors="replace")
-        timeout_message = f"Execution timed out after {timeout:g} seconds."
+        timeout_message = (
+            f"Execution timed out after {timeout:g} seconds."
+            if timeout is not None
+            else "Execution timed out."
+        )
         stderr = f"{stderr.rstrip()}\n{timeout_message}".strip()
         return RunResult(
             script_path=str(script_path),
@@ -68,11 +69,23 @@ def run_script(
             duration_ms=duration_ms,
             exception_type="TimeoutError",
             exception_message=timeout_message,
+            traceback_text=stderr,
             timed_out=True,
+        )
+    except OSError as exc:
+        duration_ms = (time.perf_counter() - start) * 1000
+        message = f"Unable to start Python interpreter {python!r}: {exc}"
+        return RunResult(
+            script_path=str(script_path),
+            exit_code=127,
+            stdout="",
+            stderr=message,
+            duration_ms=duration_ms,
+            exception_type="ProcessLaunchError",
+            exception_message=message,
         )
 
     duration_ms = (time.perf_counter() - start) * 1000
-
     return RunResult(
         script_path=str(script_path),
         exit_code=proc.returncode,
@@ -83,19 +96,9 @@ def run_script(
 
 
 def discover_scripts(directory: str, recursive: bool = False) -> list[str]:
-    """Discover .py files in a directory, sorted alphabetically.
-
-    Args:
-        directory: Path to the directory to scan.
-        recursive: If true, include Python files in nested directories.
-
-    Returns:
-        List of paths to Python scripts.
-    """
+    """Discover Python files in a directory in deterministic path order."""
     path = Path(directory)
     if not path.is_dir():
         raise ValueError(f"Not a directory: {directory}")
-
     pattern = "**/*.py" if recursive else "*.py"
-    scripts = sorted(path.glob(pattern))
-    return [str(s) for s in scripts]
+    return [str(script) for script in sorted(path.glob(pattern)) if script.is_file()]
