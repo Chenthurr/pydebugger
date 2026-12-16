@@ -65,7 +65,7 @@ By default, each script is allowed to run for up to 60 seconds. Override the lim
 debugtool run --timeout 10 sample_scripts/my_script.py
 ```
 
-A timed-out run is recorded as `TimeoutError` instead of blocking indefinitely.
+A timed-out run is recorded as `TimeoutError` instead of blocking indefinitely (exit code 124). Interpreter launch failures are recorded separately (exit code 127).
 
 ### Run All Scripts in a Directory
 
@@ -183,7 +183,7 @@ ruff check pydebugger/ tests/ benchmark/
 mypy pydebugger/
 ```
 
-CI runs tests, linting, and type checking across Python 3.9–3.13.
+CI runs tests, linting, and type checking across Python 3.9–3.14. See [the usage guide](docs/usage.md) for platform-specific setup, database options, and troubleshooting.
 
 ## Contributing
 

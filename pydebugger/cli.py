@@ -31,13 +31,13 @@ def _process_run(script_path: str, storage: Storage, timeout: Optional[float] = 
     signature: Optional[str] = None
     traceback_text: Optional[str] = None
 
-    if result.timed_out:
+    if result.timed_out or result.exception_type:
         exception_type = result.exception_type or "TimeoutError"
         exception_message = result.exception_message or "Execution timed out."
         classification = classify_error(exception_type, exception_message)
         category = classification.category
         signature = classification.error_signature
-        traceback_text = result.stderr.strip() or None
+        traceback_text = result.traceback_text or result.stderr.strip() or None
     elif result.exit_code != 0 and result.stderr:
         parsed = parse_traceback(result.stderr)
         if parsed:
@@ -48,11 +48,11 @@ def _process_run(script_path: str, storage: Storage, timeout: Optional[float] = 
             category = classification.category
             signature = classification.error_signature
         else:
-            # Non-traceback stderr output
             exception_type = "NonZeroExit"
             exception_message = result.stderr.strip()[:200]
-            category = "Unknown"
-            signature = classify_error(exception_type, exception_message).error_signature
+            classification = classify_error(exception_type, exception_message)
+            category = classification.category
+            signature = classification.error_signature
             traceback_text = result.stderr.strip()
     elif result.exit_code != 0:
         exception_type = "NonZeroExit"
@@ -102,13 +102,15 @@ def run(
 ) -> None:
     """Run a Python script (or all scripts in a directory) and log results."""
     storage = Storage(Path(db_path) if db_path else None)
-
     if all_scripts:
-        scripts = discover_scripts(target, recursive=recursive)
+        try:
+            scripts = discover_scripts(target, recursive=recursive)
+        except ValueError as exc:
+            console.print(f"[red]{exc}[/red]")
+            raise typer.Exit(1) from exc
         if not scripts:
             console.print(f"[yellow]No .py files found in {target}[/yellow]")
             raise typer.Exit(1)
-
         console.print(f"[bold]Running {len(scripts)} script(s) from {target}...[/bold]\n")
         for script in scripts:
             _process_run(script, storage, timeout=timeout)
@@ -121,9 +123,7 @@ def run(
 
 @app.command()
 def report(
-    db_path: Optional[str] = typer.Option(
-        None, "--db", help="Path to SQLite database."
-    ),
+    db_path: Optional[str] = typer.Option(None, "--db", help="Path to SQLite database."),
 ) -> None:
     """Show a summary report of all recorded runs."""
     storage = Storage(Path(db_path) if db_path else None)
@@ -132,44 +132,35 @@ def report(
 
 @app.command()
 def tail(
-    live: bool = typer.Option(
-        False, "--live", "-l", help="Live-follow mode (refresh every 2s)."
+    live: bool = typer.Option(False, "--live", "-l", help="Live-follow mode (refresh every 2s)."),
+    limit: int = typer.Option(
+        20, "--limit", "-n", min=1, help="Number of recent records to show."
     ),
-    limit: int = typer.Option(20, "--limit", "-n", help="Number of recent records to show."),
-    db_path: Optional[str] = typer.Option(
-        None, "--db", help="Path to SQLite database."
-    ),
+    db_path: Optional[str] = typer.Option(None, "--db", help="Path to SQLite database."),
 ) -> None:
     """Show the most recent errors. Use --live for real-time updates."""
     storage = Storage(Path(db_path) if db_path else None)
-
     if live:
         live_tail(storage)
     else:
-        records = storage.get_recent(limit=limit)
-        print_tail(records)
+        print_tail(storage.get_recent(limit=limit))
 
 
 @app.command()
 def history(
     script: str = typer.Argument(..., help="Script name to look up history for."),
-    limit: int = typer.Option(50, "--limit", "-n", help="Max records to show."),
-    db_path: Optional[str] = typer.Option(
-        None, "--db", help="Path to SQLite database."
-    ),
+    limit: int = typer.Option(50, "--limit", "-n", min=1, help="Max records to show."),
+    db_path: Optional[str] = typer.Option(None, "--db", help="Path to SQLite database."),
 ) -> None:
     """Show past runs and errors for a specific script."""
     storage = Storage(Path(db_path) if db_path else None)
-    records = storage.get_history(script, limit=limit)
-    print_history(records, script)
+    print_history(storage.get_history(script, limit=limit), script)
 
 
 @app.command()
 def export(
     output: str = typer.Argument(..., help="Output JSONL file path."),
-    db_path: Optional[str] = typer.Option(
-        None, "--db", help="Path to SQLite database."
-    ),
+    db_path: Optional[str] = typer.Option(None, "--db", help="Path to SQLite database."),
 ) -> None:
     """Export all records to JSON Lines format."""
     storage = Storage(Path(db_path) if db_path else None)

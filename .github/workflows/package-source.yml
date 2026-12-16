@@ -1,0 +1,45 @@
+name: Package Source
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Create clean source archive
+        run: |
+          mkdir -p dist
+          zip -r dist/pydebugger-source.zip . \
+            -x "./.git/*" \
+               "./.venv/*" \
+               "./venv/*" \
+               "./*/__pycache__/*" \
+               "./__pycache__/*" \
+               "./.pytest_cache/*" \
+               "./.mypy_cache/*" \
+               "./.ruff_cache/*" \
+               "./.env" \
+               "./.env.*" \
+               "./*/.env" \
+               "./*/.env.*" \
+               "./*.db" \
+               "./*.sqlite" \
+               "./*.sqlite3" \
+               "./dist/*"
+
+      - name: Upload source archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: pydebugger-source
+          path: dist/pydebugger-source.zip
+          if-no-files-found: error
+          retention-days: 14
