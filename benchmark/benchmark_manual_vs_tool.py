@@ -14,27 +14,31 @@ Usage:
 import argparse
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 
 def run_pydebugger_on_samples(timeout: float) -> tuple[int, float]:
-    """Run pydebugger on all sample scripts and return error count + duration."""
+    """Run sample scripts using an isolated temporary database."""
     sample_dir = Path(__file__).parent.parent / "sample_scripts"
-    cmd = [
-        sys.executable,
-        "-m",
-        "pydebugger.cli",
-        "run",
-        "--all",
-        str(sample_dir),
-        "--timeout",
-        str(timeout),
-    ]
-
-    start = time.perf_counter()
-    result = subprocess.run(cmd, capture_output=True, text=True)
-    duration = time.perf_counter() - start
+    with tempfile.TemporaryDirectory(prefix="pydebugger-benchmark-") as temp_dir:
+        database_path = Path(temp_dir) / "benchmark.db"
+        cmd = [
+            sys.executable,
+            "-m",
+            "pydebugger.cli",
+            "run",
+            "--all",
+            str(sample_dir),
+            "--timeout",
+            str(timeout),
+            "--db",
+            str(database_path),
+        ]
+        start = time.perf_counter()
+        result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        duration = time.perf_counter() - start
 
     if result.returncode != 0:
         print(result.stdout, end="")
@@ -74,7 +78,6 @@ def main() -> None:
     print("=" * 60)
 
     error_count, tool_runtime = run_pydebugger_on_samples(args.timeout)
-
     if error_count == 0:
         print("No errors found. Make sure sample_scripts contain buggy scripts.")
         sys.exit(1)
