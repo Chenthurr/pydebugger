@@ -1,7 +1,5 @@
 """Integration-level tests for CLI run processing."""
 
-from pathlib import Path
-
 from pydebugger import cli
 from pydebugger.runner import RunResult
 from pydebugger.storage import Storage
