@@ -16,52 +16,42 @@ class ParsedTraceback:
     traceback_text: str
 
 
-# Regex to match the final exception line, including qualified names, e.g.:
-#   ValueError: invalid literal for int()
-#   __main__.MyCustomError: something went wrong
 _EXCEPTION_LINE_RE = re.compile(
-    r"^(?P<type>[A-Za-z_][A-Za-z0-9_.]*):\s*(?P<message>.*)$"
+    r"^(?P<type>[A-Za-z_][A-Za-z0-9_.]*)(?::\s*(?P<message>.*))?$"
 )
-
-# Regex to match File "...", line N
 _FILE_LINE_RE = re.compile(
     r'^\s*File "(?P<file>[^"]+)", line (?P<line>\d+)(?:, in (?P<func>[^"]+))?'
 )
 
 
 def parse_traceback(stderr: str) -> Optional[ParsedTraceback]:
-    """Parse a Python traceback from stderr output.
-
-    Args:
-        stderr: The stderr text captured from a subprocess run.
-
-    Returns:
-        ParsedTraceback if a traceback was found, otherwise None.
-    """
+    """Parse a Python traceback from stderr output."""
     if not stderr or "Traceback" not in stderr:
         return None
-
     lines = stderr.splitlines()
-    if not lines:
+    traceback_start = next(
+        (index for index, line in enumerate(lines) if line.startswith("Traceback")),
+        -1,
+    )
+    if traceback_start < 0:
         return None
 
-    # Find the last exception line (the one with the colon)
-    exception_type = "Unknown"
+    exception_type: Optional[str] = None
     exception_message = ""
-    exc_line_idx = -1
-
-    for idx, line in enumerate(lines):
-        match = _EXCEPTION_LINE_RE.match(line)
+    exception_line_index = -1
+    for index in range(traceback_start + 1, len(lines)):
+        match = _EXCEPTION_LINE_RE.match(lines[index].strip())
         if match:
             exception_type = match.group("type")
-            exception_message = match.group("message").strip()
-            exc_line_idx = idx
+            exception_message = (match.group("message") or "").strip()
+            exception_line_index = index
 
-    # Find the most recent file/line in the traceback before the exception
+    if exception_type is None or exception_line_index < 0:
+        return None
+
     file_path: Optional[str] = None
     line_number: Optional[int] = None
-
-    for line in lines[:exc_line_idx]:
+    for line in lines[traceback_start:exception_line_index]:
         match = _FILE_LINE_RE.match(line)
         if match:
             file_path = match.group("file")
