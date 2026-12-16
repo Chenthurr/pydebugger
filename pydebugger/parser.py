@@ -40,7 +40,13 @@ def parse_traceback(stderr: str) -> Optional[ParsedTraceback]:
     exception_message = ""
     exception_line_index = -1
     for index in range(traceback_start + 1, len(lines)):
-        match = _EXCEPTION_LINE_RE.match(lines[index].strip())
+        line = lines[index]
+        # Python traceback source lines are indented; the terminal exception
+        # line is not. Keeping indentation avoids treating source code as an
+        # exception name when a traceback is truncated.
+        if line != line.lstrip():
+            continue
+        match = _EXCEPTION_LINE_RE.match(line)
         if match:
             exception_type = match.group("type")
             exception_message = (match.group("message") or "").strip()
