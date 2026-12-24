@@ -100,3 +100,14 @@ def test_export_jsonl_creates_parent_directories(temp_storage, tmp_path):
     ]
     assert exported[0]["script_name"] == "test.py"
     assert exported[0]["exception_type"] == "ValueError"
+
+
+def test_database_file_is_owner_only_on_posix(tmp_path):
+    import os
+    import stat
+
+    if os.name != "posix":
+        pytest.skip("POSIX file permission semantics are not available")
+    storage = Storage(tmp_path / "private" / "runs.db")
+    mode = stat.S_IMODE(storage.db_path.stat().st_mode)
+    assert mode == 0o600
