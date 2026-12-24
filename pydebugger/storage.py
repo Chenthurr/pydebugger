@@ -1,6 +1,7 @@
 """SQLite-backed structured logging for pydebugger."""
 
 import json  # noqa: I001
+import os
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -34,6 +35,10 @@ class Storage:
         self.db_path = db_path or DEFAULT_DB_PATH
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_db()
+        # Tracebacks and captured output can contain credentials or other
+        # sensitive values. Restrict the database file to its owner on POSIX.
+        if os.name == "posix":
+            self.db_path.chmod(0o600)
 
     def _init_db(self) -> None:
         """Initialize the SQLite schema and its lookup indexes."""
